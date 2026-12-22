@@ -47,6 +47,7 @@ function tutorView(state){
  const history=section('Previous assignments');for(const h of state.history)history.append(note(`${time(h.accepted_at)} · ${h.subject} · ${h.state}`));if(!state.history.length)history.append(note('No previous assignments.'));grid.append(history);
  portal.replaceChildren(grid);
 }
+let adminTab='Overview';
 function adminView(state){
  current=state;const grid=node('div',undefined,'portal-grid');const settings=section('Pilot settings');const form=node('form');
  const enabled=node('input');enabled.type='checkbox';enabled.checked=state.settings.intake_enabled;const e=node('label',undefined,'check');e.append(enabled,document.createTextNode('Enable dummy intake'));
@@ -77,11 +78,30 @@ function adminView(state){
  grid.append(shifts);
  const queue=section('Open sample requests');for(const request of state.requests){const card=listItem(`${request.subject} · ${request.language} · ${request.state}`);card.append(button('Resolve / cancel',()=>staffCall('resolve_request',{request_id:request.id}),true));queue.append(card);}if(!state.requests.length)queue.append(note('No open sample requests.'));queue.append(button('Refresh',async()=>{},true));grid.append(queue);
  const reconciliation=section('Classroom reconciliation');for(const r of state.unresolved_classrooms||[]){reconciliation.append(note(`${state.tutors.find(t=>t.id===r.tutor_id)?.name||'Tutor'} · ${r.assignment_state} · ${r.reservation_state} · ${time(r.created_at)}`));}if(!state.unresolved_classrooms?.length)reconciliation.append(note('No unresolved classrooms.'));grid.append(reconciliation);
- portal.replaceChildren(grid);
+ const tabs=node('div',undefined,'actions');const report=section('Development financial reporting');
+ const tabsList=['Overview','Sessions','Tutors & Shifts','Payroll','Settings'];
+ for(const label of tabsList){const b=node('button',label,'button'+(label===adminTab?'':' secondary'));b.type='button';b.onclick=()=>{adminTab=label;adminView(state);};tabs.append(b);}
+ const finance=state.finance;
+ const money=c=>'$'+(c/100).toFixed(2);
+ const stamp=v=>v?time(v):'—';
+ const duration=ms=>Math.floor(ms/60000)+' min '+Math.floor(ms/1000)%60+' sec';
+ if(adminTab==='Overview'){grid.replaceChildren(queue,reconciliation);report.append(note('No real charges or payroll are enabled.'),note('Customer rate '+money(state.settings.client_hourly_cents)+' / hour · '+state.settings.billing_increment_minutes+' minute increments'),note('Active $20/hour · standby $5/hour (provisional)'));}
+ if(adminTab==='Settings'){grid.replaceChildren(settings);report.hidden=true;}
+ if(adminTab==='Tutors & Shifts'){grid.replaceChildren(profiles,shifts);}
+ if(adminTab==='Sessions'||adminTab==='Payroll')grid.replaceChildren();
+ if(!report.hidden&&!finance)report.append(note('Financial records unavailable until the reporting backend is installed.'));
+ if(finance&&adminTab==='Sessions'){
+  report.replaceChildren(node('h2','Session history'),note('Newest 100 requests per page · no actual charges.'));
+  const filter=node('select');for(const status of ['All','waiting','connecting','cancelled','expired','completed']){const opt=node('option',status);opt.value=status;filter.append(opt);}const list=node('div',undefined,'card-list');
+  const draw=()=>{list.replaceChildren();for(const r of finance.sessions.filter(r=>filter.value==='All'||r.state===filter.value)){const item=node('details');item.append(node('summary',`ID ${r.display_id} · ${r.parent_name} · ${r.subject} · ${r.state}`),note(`${stamp(r.created_at)} · ${r.grade} · ${r.language}`),note('Tutor: '+(r.tutor||'Unassigned')),note(r.description),note('Accepted: '+stamp(r.accepted_at)+' · Ended: '+stamp(r.ended_at)),note('Rate: '+money(r.client_hourly_cents)+' / hour · '+r.billing_increment_minutes+' min increments'),note('Verified attendance unavailable · no charges posted.'));list.append(item);}if(!list.children.length)list.append(note('No matching requests.'));};filter.onchange=draw;report.append(filter,list);draw();
+  if(finance.sessions.length===100){const older=node('button','Older requests','button secondary');older.onclick=async()=>{try{state.finance=await staffCall('finance_report',{before:finance.sessions.at(-1).display_id});adminView(state);}catch(e){say(e.message);}};report.append(older);}
+ }
+ if(finance&&(adminTab==='Tutors & Shifts'||adminTab==='Payroll')){report.replaceChildren(node('h2',adminTab==='Payroll'?'Payroll review':'Tutor clock history'),note('Latest 100 clock records. Attendance is not verified; no payable amounts are finalized.'));for(const c of finance.clocks){const item=listItem(c.tutor+' · '+stamp(c.clocked_in_at));const ms=c.clocked_out_at?Date.parse(c.clocked_out_at)-Date.parse(c.clocked_in_at):null;item.append(note('Clock out: '+stamp(c.clocked_out_at)),note('Worked: '+(ms===null?'Open':duration(ms))),note(c.needs_review?'Needs review':'Awaiting attendance reconciliation'));report.append(item);}}
+ portal.replaceChildren(tabs,report,grid);
 }
 async function refresh(){
  const state=await staffCall(page==='admin'?'admin_state':'tutor_state');
- if(page==='admin')adminView(state);else {if(state.session){try{state.classroom_status=await staffCall('tutor_classroom_scope',{request_id:state.session.request_id});}catch{/* Keep safe default. */}}tutorView(state);}
+ if(page==='admin'){try{state.finance=await staffCall('finance_report');}catch{/* Existing management stays available. */}adminView(state);}else {if(state.session){try{state.classroom_status=await staffCall('tutor_classroom_scope',{request_id:state.session.request_id});}catch{/* Keep safe default. */}}tutorView(state);}
 }
 async function enter(){
  const {data}=await client.auth.getSession();if(!data.session)return;
