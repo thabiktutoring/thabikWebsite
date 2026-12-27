@@ -6,3 +6,75 @@
 details{font-size:14px}summary{cursor:pointer;color:var(--muted)}details p{margin:12px 0}h1{font-size:clamp(44px,5vw,64px)}
 
 .card-list{display:grid;gap:16px}.card-list article{padding:18px;border:1px solid var(--line)}.portal{padding:32px 0 60px}.portal-grid{display:grid;grid-template-columns:1fr 1fr;gap:28px}.stack{display:grid;gap:16px}.toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:24px}.error{color:#ffd399}.portal label{margin-top:12px}.portal .button{margin-top:12px}.portal p{overflow-wrap:anywhere}.portal input[type=checkbox]{width:20px;min-height:20px}.portal .check{display:flex;gap:12px;align-items:center}.quiet{font-size:14px;color:var(--muted)}@media(max-width:700px){.portal-grid{grid-template-columns:1fr}}
+
+/* Compact management dashboard */
+#management-page .portal h2 {
+  font-size: 26px;
+  margin-bottom: 12px;
+}
+#management-page .portal .panel {
+  padding: 18px;
+}
+#management-page .portal .portal-grid {
+  gap: 14px;
+}
+#management-page .portal .panel .panel h2 {
+  font: 500 14px/1.4 Outfit,Arial,sans-serif;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+#management-page .portal .panel .panel strong {
+  font-size: 26px;
+  line-height: 1.2;
+  color: var(--gold);
+}
+#management-page .portal p {
+  margin-bottom: 10px;
+}
+
+#management-page .panel .portal-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+#management-page .panel .portal-grid .panel h2 {
+  font-size: 13px;
+  min-height: 36px;
+}
+
+#management-page .panel .portal-grid .panel p {
+  font-size: 23px;
+  font-weight: 600;
+  color: var(--gold);
+  line-height: 1.25;
+  margin: 0;
+}
+
+@media(max-width: 900px) {
+  #management-page .panel .portal-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media(max-width: 480px) {
+  #management-page .panel .portal-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+#management-page .panel .portal-grid .panel {
+  padding: 16px;
+}
+
+#management-page .panel .portal-grid .panel h2 {
+  min-height: 30px;
+  margin-bottom: 12px;
+}
+
+#management-page .panel .portal-grid .panel > :last-child {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--gold);
+  line-height: 1.2;
+  margin-bottom: 0;
+}

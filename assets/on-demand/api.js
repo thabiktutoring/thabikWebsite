@@ -1,7 +1,25 @@
 import {config} from './config.js';
 export const configured = config.enabled && /^https:\/\/[a-z0-9]+\.supabase\.co$/.test(config.supabaseUrl)
   && config.publishableKey.startsWith('sb_publishable_');
+export const pilotSite = ['localhost','127.0.0.1','www.thabik.com'].includes(globalThis.location?.hostname);
+const codeKey='thabik-hosted-pilot-code-v1';
+let accessCode='';
+try{accessCode=sessionStorage.getItem(codeKey)||'';}catch{}
+export function setPilotCode(code){accessCode=code;try{if(code)sessionStorage.setItem(codeKey,code);else sessionStorage.removeItem(codeKey);}catch{}}
+export const hasPilotCode=()=>!!accessCode;
 const explanations = {
+  pilot_access_required:'Enter a valid private pilot access code.',
+  attendance_not_ready:'Confirm classroom closure before recording attendance.',
+  attendance_unverified:'Lessonspace attendance could not be verified. Nothing was saved.',
+  attendance_evidence_changed:'Provider evidence changed after recording. Leave this record on hold.',
+  attendance_scope_changed:'Assignment data changed. Refresh and retry.',
+  attendance_pending:'At least one overlapping assignment needs verified attendance or manual investigation.',
+  attendance_outside_clock:'Verified activity falls outside this clock. Keep the clock on hold.',
+  clock_not_ready:'Clock is open, flagged, outside its shift, or otherwise not ready.',
+  clock_overlap:'This tutor has overlapping clock records. Keep them on hold.',
+  ledger_conflict:'Ledger evidence or amount changed. Refresh and investigate.',
+  reason_required:'Enter a review or approval reason.',
+  disabled:'Development ledger is not enabled for this origin.',
   closed:'Requests are closed right now.', no_matching_tutor:'No matching tutor is on duty.',
   consent_required:'Please accept the current billing terms.',
   unauthorized:'Please sign in again.', forbidden:'Staff access is required.',
@@ -20,11 +38,11 @@ export async function call(action,data={},token) {
   if (!configured) throw new Error('Development backend is not connected yet.');
   const response = await fetch(`${config.supabaseUrl}/functions/v1/on-demand`, {
     method:'POST', headers:{'Content-Type':'application/json','apikey':config.publishableKey,
-      ...(token ? {'Authorization':`Bearer ${token}`} : {})},
+      ...(token ? {'Authorization':`Bearer ${token}`} : accessCode ? {'X-OD-Pilot-Code': accessCode} : {})},
     body:JSON.stringify({action,data}), cache:'no-store', signal:AbortSignal.timeout(15000)
   });
   const result = await response.json();
-  if (!response.ok) throw new Error(explanations[result.error] || 'Could not complete that action. Refresh and try again.');
+  if (!response.ok) {const error=new Error(explanations[result.error] || 'Could not complete that action. Refresh and try again.');error.code=result.error;throw error;}
   return result;
 }
 export const time = value => new Intl.DateTimeFormat('en-US',{
