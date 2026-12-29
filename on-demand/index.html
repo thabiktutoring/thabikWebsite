@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600&family=Outfit:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../assets/on-demand/site.css?v=fast-finish-1">
+<link rel="stylesheet" href="../assets/on-demand/site.css?v=action-feedback-1">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -24,7 +24,7 @@
 <form id="pilot-access" autocomplete="off" hidden>
 <label for="pilot-code">Private pilot access code</label>
 <input id="pilot-code" type="password" required autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off">
-<button class="button" type="submit">Enter pilot</button>
+<button id="pilot-enter" class="button" type="submit">Enter pilot</button>
 </form>
 <form id="request-form" aria-describedby="preview-help" hidden>
 <fieldset id="request-fields" disabled>
@@ -35,16 +35,16 @@
 </div>
 <p class="small muted sample-topic">Sample assignment: understanding equivalent fractions.</p>
 <label class="consent" for="consent"><input id="consent" name="consent" type="checkbox" required><span>I acknowledge parental authorization for this sample session. No charges will be made.</span></label>
-<button class="button" type="submit">Request a tutor</button>
+<button id="request-submit" class="button" type="submit">Request a tutor</button>
 </fieldset>
 </form>
 <section id="request-status" class="waiting" hidden aria-labelledby="status-title">
 <h2 id="status-title" tabindex="-1">Request status</h2><p id="expiry" class="small muted"></p>
 <div class="actions"><button id="join" class="button" type="button" disabled hidden>Join classroom</button><button class="button secondary" id="cancel" type="button">Cancel request</button><button class="button" id="restart" type="button" hidden>Request another tutor</button></div>
 </section>
-<p id="message" role="status" class="small"></p>
+<span id="action-status" class="action-status" role="status"></span><p id="message" role="status" class="small"></p>
 <noscript><p class="notice">JavaScript is required to request a tutor.</p></noscript>
 </section>
 </main><footer><div class="wrap"><span>© 2026 Thabik Tutoring</span><span>Development preview · Indianapolis, Indiana</span></div></footer>
-<script type="module" src="../assets/on-demand/parent.js?v=fast-finish-1"></script>
+<script type="module" src="../assets/on-demand/parent.js?v=action-feedback-1"></script>
 </body></html>
