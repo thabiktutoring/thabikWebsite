@@ -8,6 +8,11 @@ try{accessCode=sessionStorage.getItem(codeKey)||'';}catch{}
 export function setPilotCode(code){accessCode=code;try{if(code)sessionStorage.setItem(codeKey,code);else sessionStorage.removeItem(codeKey);}catch{}}
 export const hasPilotCode=()=>!!accessCode;
 const explanations = {
+  invite_exists:'That email already has an account or invitation. Review the existing record.',
+  invite_rate_limit:'Invitation limit reached. Try again in an hour.',
+  invalid_invitation:'Enter a valid tutor name and email.',
+  invite_review:'Invitation could not be confirmed. Check Invitations and Supabase Auth before trying again.',
+  password_required:'Set a password before completing setup.',
   pilot_access_required:'Enter a valid private pilot access code.',
   attendance_not_ready:'Confirm classroom closure before recording attendance.',
   attendance_unverified:'Lessonspace attendance could not be verified. Nothing was saved.',
