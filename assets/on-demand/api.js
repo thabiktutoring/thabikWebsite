@@ -19,9 +19,9 @@ const explanations = {
   clock_overlap:'This tutor has overlapping clock records. Keep them on hold.',
   ledger_conflict:'Ledger evidence or amount changed. Refresh and investigate.',
   reason_required:'Enter a review or approval reason.',
-  disabled:'Development ledger is not enabled for this origin.',
+  disabled:'This action is not available in this pilot.',
   closed:'Requests are closed right now.', no_matching_tutor:'No matching tutor is on duty.',
-  consent_required:'Please accept the current billing terms.',
+  consent_required:'Please acknowledge parental authorization for the sample request.',
   unauthorized:'Please sign in again.', forbidden:'Staff access is required.',
   conflict:'That record changed. Refresh and try again.',
   request_unavailable:'That request is no longer waiting.', tutor_unavailable:'Clock in for your current shift first.',
@@ -31,7 +31,7 @@ const explanations = {
   shift_has_work_records:'This shift has work records and cannot be edited.',
   shift_clocked_in:'Clock out before cancelling the shift.',
   shift_overlap:'This tutor already has a shift at that time.',
-  release_assignment_first:'Release your assignment before clocking out.',
+  release_assignment_first:'Finish your current assignment before clocking out.',
   not_found:'Request not found or access has expired.',
 };
 export async function call(action,data={},token) {

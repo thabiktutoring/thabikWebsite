@@ -1,12 +1,15 @@
-import {openRoom} from './open-room.js?v=hosted-pilot-1';
+import {openRoom} from './open-room.js?v=simple-mvp-1';
 
-import {call,configured,time,setPilotCode,hasPilotCode} from './api.js?v=hosted-pilot-1';
+import {call,configured,time,setPilotCode,hasPilotCode} from './api.js?v=simple-mvp-1';
 const byId=id=>document.getElementById(id);
 const key='thabik-development-request-v1';
-let current=null, info=null, busy=false, locked=false, loading=false;
+let current=null, info=null, busy=false, locked=false, loading=false, polling=false;
 const form=byId('request-form'), fields=byId('request-fields');
 function message(text){byId('message').textContent=text;}
 const accessForm=byId('pilot-access'), accessInput=byId('pilot-code');
+// A pilot code is not a user account password. Mask it as a text field in
+// browsers that support text-security; keep native password masking elsewhere.
+if(globalThis.CSS?.supports('-webkit-text-security','disc')){accessInput.type='text';accessInput.classList.add('masked-code');}
 function lock(text){
  locked=true;setPilotCode('');accessForm.hidden=false;form.hidden=true;byId('request-status').hidden=true;
  fields.disabled=true;message(text);
@@ -21,17 +24,29 @@ accessForm.addEventListener('submit',async event=>{
 });
 function save(){try{if(current)sessionStorage.setItem(key,JSON.stringify(current));else sessionStorage.removeItem(key);}catch{message('Keep this tab open to retain access to your sample request.');}}
 function options(id,values){const select=byId(id);const previous=select.value;select.replaceChildren();for(const value of values){const o=document.createElement('option');o.value=value;o.textContent=value;select.append(o);}if(values.includes(previous))select.value=previous;}
-function show(record){
+function show(record,joinReady=false){
  const active=['waiting','connecting'].includes(record.state);
  form.hidden=true;byId('request-status').hidden=false;
- const heading={waiting:'Waiting for a tutor',connecting:'Your tutor accepted',cancelled:'Request cancelled',expired:'Request expired',completed:'Session completed'}[record.state]||'Request status';
+ const heading={waiting:'Waiting for a tutor',connecting:'Your tutor accepted',cancelled:'Request closed',expired:'Request expired',completed:'Session completed'}[record.state]||'Request status';
  byId('status-title').textContent=heading;
- byId('status-detail').textContent=record.state==='connecting'?'Classroom access is disabled during the pilot. No session charges are being recorded.':record.state==='waiting'?'You won’t be billed while waiting.':'You can start another sample request.';
- byId('join').disabled=true;byId('join').textContent='Join classroom';byId('join').hidden=record.state!=='connecting';byId('cancel').hidden=!active;byId('restart').hidden=active;
- byId('expiry').textContent=active?`Expires ${time(record.assignment_expires_at||record.expires_at)}`:'';
+ byId('join').disabled=record.state!=='connecting'||!joinReady;byId('join').textContent='Join classroom';byId('join').hidden=record.state!=='connecting';byId('cancel').hidden=!active;byId('restart').hidden=active;byId('cancel').textContent=record.state==='connecting'?'Close request':'Cancel request';
+ byId('expiry').textContent=active?`Access expires ${time(record.assignment_expires_at||record.expires_at)}`:'';
 }
-async function status(){if(!current||busy||locked)return;try{const record=await call('status',current);current.request_id=record.id;save();show(record);message('');if(record.state==='connecting'){try{const scope=await call('student_classroom_scope',current);if(current?.request_id===record.id && byId('cancel').hidden===false){byId('join').disabled=!scope.join_enabled;
- byId('status-detail').textContent=scope.join_enabled?'Sample room ready. Close the classroom tab when finished. No charges.':'Waiting for the tutor to open the sample room. No charges.';}}catch{/* Keep safe default. */}}}catch(error){failure(error);}}
+async function status(){
+ if(!current?.request_id||busy||locked||polling)return;
+ polling=true;const checking=current;
+ try{
+  const record=await call('status',checking);
+  let ready=false;
+  if(record.state==='connecting'){
+   try{ready=(await call('student_classroom_scope',checking)).join_enabled===true;}
+   catch(e){if(e.code==='pilot_access_required')throw e;/* Fail closed. */}
+  }
+  if(current!==checking||busy||locked)return;
+  current.request_id=record.id;save();show(record,ready);message('');
+ }catch(error){if(current===checking&&!busy){byId('join').disabled=true;failure(error);}}
+ finally{polling=false;}
+}
 async function load(){
  if(locked||loading)return;
  if(!configured){message('Development backend is not connected yet.');return;}
@@ -39,12 +54,9 @@ async function load(){
  try{
  info=await call('info');accessForm.hidden=true;if(!current?.request_id)form.hidden=false;
  options('language',info.languages);options('subject',info.subjects);
- byId('rate').textContent=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(info.client_hourly_cents/100)+' / hour';
- byId('rounding').textContent=`Billed in ${info.billing_increment_minutes}-minute increments, rounded up.`;
  fields.disabled=!info.accepting;
  message('');
- if(info.test_hours_override && info.accepting)message('Development test hours are enabled.');
- else if(!info.accepting)message(info.open?'No tutor is on duty right now.':'Requests are closed right now.');
+ if(!info.accepting)message(info.open?'No tutor is on duty right now.':'Requests are closed right now.');
  if(current?.request_id)await status();
  }catch(error){fields.disabled=true;failure(error);}finally{loading=false;}
 }
@@ -55,16 +67,16 @@ form.addEventListener('submit',async event=>{
  // Save the credential BEFORE sending, so a lost response can be retried safely.
  current=current||{credential:crypto.randomUUID()+crypto.randomUUID()};save();
  try{
- const record=await call('request',{...Object.fromEntries(new FormData(form)),
- // Disabled fieldsets do not contribute FormData: use the fixed dummy values.
+ const record=await call('request',{
+ // Keep the fixed sample identity; no real family details are collected.
  parent_name:'Sample Parent',parent_email:'parent@example.com',parent_phone:'317-555-0100',
  description:'Sample assignment: understanding equivalent fractions.',
  grade:byId('grade').value,subject:byId('subject').value,language:byId('language').value,
  consent:byId('consent').checked,consent_version:info.consent_version,credential:current.credential});
- current.request_id=record.id;save();show(record);message('Sample request saved.');
+ current.request_id=record.id;save();show(record);message('');
  }catch(error){failure(error);}finally{busy=false;fields.disabled=locked||!info?.accepting;}
 });
-byId('cancel').addEventListener('click',async()=>{if(busy||locked||!current)return;busy=true;try{show(await call('cancel',current));message('');}catch(e){failure(e);}finally{busy=false;}});
+byId('cancel').addEventListener('click',async()=>{if(busy||locked||!current)return;busy=true;try{const record=await call('cancel',current);current={...current};save();show(record);message('');}catch(e){failure(e);}finally{busy=false;}});
 byId('restart').addEventListener('click',async()=>{current=null;save();form.reset();form.hidden=false;byId('request-status').hidden=true;await load();});
 // A response may have been lost after creation. Replaying intake with the saved
 // credential recovers the same record; status polling starts once its ID is known.
@@ -73,7 +85,7 @@ if(location.hostname==='www.thabik.com'&&!hasPilotCode())lock('This is a private
 setInterval(()=>{if(locked)return;if(current?.request_id)status();else if(!busy)load();},5000);
 
 byId('join').onclick=async()=>{
- if(busy||locked||!current)return;
+ if(busy||locked||!current||byId('join').disabled)return;
  busy=true;byId('join').disabled=true;
  try{await openRoom(()=>call('student_join',{...current}));}
  catch(e){if(e.code==='pilot_access_required')failure(e);else window.alert(e.message);}finally{busy=false;status();}
