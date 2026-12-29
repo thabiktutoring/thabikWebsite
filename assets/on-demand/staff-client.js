@@ -38,11 +38,11 @@ function tutorView(state){
   const a=state.session;work.append(node('h3',`${a.grade} · ${a.subject} · ${a.language}`),node('p',a.description));
   const join=button('Join classroom',()=>openRoom(()=>staffCall('tutor_join',{request_id:a.request_id})));join.disabled=!state.classroom_status?.join_enabled;
   const finish=button('Finish session',async()=>{
-   if(confirm('Close both classroom tabs first. Finish this assignment and stop new joins?'))await staffCall('release',{session_id:a.id});
+   if(confirm('Use End Session for All in Lessonspace, then finish this assignment. Continue?'))await staffCall('release',{session_id:a.id});
   },true);
   work.append(actions(join,finish),note('Room access expires '+time(a.expires_at)+'.'));
  } else if(state.clock&&!state.eligible){
-  work.append(note(state.open?'Not ready for another request yet. Ask Management to check the previous classroom.':'Outside service hours.'));
+  work.append(note(state.open?'Finishing classroom. Checking Lessonspace automatically; contact Management if it stays unavailable.':'Outside service hours.'));
  } else if(!state.clock){work.append(note('Clock in during an approved shift.'));}
  const sound=button(audio?.state==='running'?'Sound enabled':'Enable request sound',async()=>{audio=audio||new AudioContext();await audio.resume();},true);
  const controls=actions(sound);if(state.clock&&!state.session)controls.append(button('Clock out',()=>staffCall('clock_out'),true));work.append(controls);
@@ -103,9 +103,11 @@ function adminView(state){
  if(!state.tutors.some(t=>t.eligible))available.append(note('No tutors currently available.'));
  const reconciliation=section('Classrooms');
  const holds=(state.unresolved_classrooms||[]).filter(r=>r.reservation_state==='quarantined');
- const active=(state.unresolved_classrooms||[]).filter(r=>r.reservation_state!=='quarantined');
+ const background=(state.unresolved_classrooms||[]).filter(r=>r.reservation_state==='pilot_ended');
+ const active=(state.unresolved_classrooms||[]).filter(r=>!['quarantined','pilot_ended'].includes(r.reservation_state));
+ if(background.length)reconciliation.append(note(background.length+' finished sample room(s) awaiting original link expiry.'));
  if(active.length)reconciliation.append(note(`${active.length} classroom(s) in use or preparing.`));
- if(!holds.length&&!active.length)reconciliation.append(note('No open or held classrooms.'));
+ if(!holds.length&&!active.length)reconciliation.append(note('No classrooms blocking new requests.'));
  for(const r of holds){
   const card=listItem(`${state.tutors.find(t=>t.id===r.tutor_id)?.name||'Tutor'} · Waiting for closure`);
   card.append(note('Check the room in Lessonspace after its access deadline plus one minute.'));

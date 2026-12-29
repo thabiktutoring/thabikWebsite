@@ -1,6 +1,6 @@
-import {openRoom} from './open-room.js?v=simple-mvp-1';
+import {openRoom} from './open-room.js?v=fast-finish-1';
 
-import {call,configured,time,setPilotCode,hasPilotCode} from './api.js?v=simple-mvp-1';
+import {call,configured,time,setPilotCode,hasPilotCode} from './api.js?v=fast-finish-1';
 const byId=id=>document.getElementById(id);
 const key='thabik-development-request-v1';
 let current=null, info=null, busy=false, locked=false, loading=false, polling=false;
@@ -56,7 +56,7 @@ async function load(){
  options('language',info.languages);options('subject',info.subjects);
  fields.disabled=!info.accepting;
  message('');
- if(!info.accepting)message(info.open?'No tutor is on duty right now.':'Requests are closed right now.');
+ if(!info.accepting)message(info.open?'No tutor is available right now.':'Requests are closed right now.');
  if(current?.request_id)await status();
  }catch(error){fields.disabled=true;failure(error);}finally{loading=false;}
 }
