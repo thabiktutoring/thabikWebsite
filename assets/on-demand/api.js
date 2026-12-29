@@ -8,6 +8,9 @@ try{accessCode=sessionStorage.getItem(codeKey)||'';}catch{}
 export function setPilotCode(code){accessCode=code;try{if(code)sessionStorage.setItem(codeKey,code);else sessionStorage.removeItem(codeKey);}catch{}}
 export const hasPilotCode=()=>!!accessCode;
 const explanations = {
+  invalid_profile:'Enter valid, distinct languages and subjects (at least one of each).',
+  invalid_tutor:'Choose a valid tutor account.',
+  tutor_on_duty:'Ask the tutor to finish their session and clock out before disabling access.',
   invite_exists:'That email already has an account or invitation. Review the existing record.',
   invite_rate_limit:'Invitation limit reached. Try again in an hour.',
   invalid_invitation:'Enter a valid tutor name and email.',
