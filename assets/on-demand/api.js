@@ -36,7 +36,7 @@ const explanations = {
   no_current_shift:'No approved shift is active right now.',
   rate_limited:'Too many sample requests. Try again in ten minutes.',
   too_many_open_requests:'Cancel an existing sample request first.',
-  shift_has_work_records:'This shift has work records and cannot be edited.',
+  shift_has_work_records:'This shift has work records or has ended and cannot be edited or removed.',
   shift_clocked_in:'Clock out before cancelling the shift.',
   shift_overlap:'This tutor already has a shift at that time.',
   release_assignment_first:'Finish your current assignment before clocking out.',

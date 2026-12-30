@@ -97,3 +97,27 @@ details{font-size:14px}summary{cursor:pointer;color:var(--muted)}details p{margi
 .duty-outside_hours::before,.duty-unavailable::before,.duty-off_duty::before{background:var(--muted)}
 .account-list{margin-top:16px}
 .account-list article{padding:14px 0;border-top:1px solid var(--line)}
+
+/* Weekly shift planning: one row per tutor, seven local calendar days. */
+.schedule-panel{grid-column:1/-1;min-width:0}
+.schedule-nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.schedule-nav h3{margin:0;color:var(--ivory)}
+.schedule-nav .button{margin:0}
+.schedule-scroll{overflow-x:auto;border:1px solid var(--line)}
+.schedule-table{width:100%;min-width:1060px;border-collapse:collapse;table-layout:fixed;font-size:14px}
+.schedule-table th,.schedule-table td{padding:10px;border:1px solid var(--line);text-align:left;vertical-align:top;overflow-wrap:anywhere}
+.schedule-table th{background:var(--navy);color:var(--muted);font-weight:500}
+.schedule-table th:first-child{width:132px}
+.schedule-table .schedule-today{color:var(--gold);box-shadow:inset 0 2px var(--gold)}
+.schedule-table td{background:rgba(0,0,0,.07)}
+.schedule-shift{padding:8px;background:var(--navy);border-left:2px solid var(--gold);margin-bottom:6px}
+.schedule-shift p{margin:0 0 6px;font-size:13px}
+.schedule-table .actions{gap:5px}
+.schedule-table .schedule-small{min-height:29px;padding:3px 7px;font-size:12px;margin:0;white-space:normal}
+.schedule-table .schedule-day-remove{color:var(--gold);margin-top:6px;width:100%}
+.recurring-fields{border:1px solid var(--line);padding:12px}
+.recurring-fields legend{font-size:14px;color:var(--ivory);padding:0 6px}
+.weekday-choices{display:flex;flex-wrap:wrap;gap:8px 14px;margin-bottom:14px}
+.weekday-choices .check{margin:0}
+.schedule-nav>div:last-child input{width:auto;min-width:160px}
+.schedule-nav>div:last-child label{margin-bottom:3px}
