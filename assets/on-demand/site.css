@@ -121,3 +121,11 @@ details{font-size:14px}summary{cursor:pointer;color:var(--muted)}details p{margi
 .weekday-choices .check{margin:0}
 .schedule-nav>div:last-child input{width:auto;min-width:160px}
 .schedule-nav>div:last-child label{margin-bottom:3px}
+
+/* Page-level error feedback stays visible even when a form is far down the page. */
+.screen-error{position:fixed;z-index:1000;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:min(680px,calc(100% - 24px));display:flex;align-items:flex-start;gap:16px;padding:15px 17px;background:#192337;color:var(--ivory);border:1px solid #dca09a;border-left:4px solid #dca09a;box-shadow:0 6px 24px #0007;max-height:calc(100dvh - 24px);overflow:auto}
+.screen-error-content{flex:1;min-width:0;overflow-wrap:anywhere}
+.screen-error-content strong{display:block;color:#ffd1ca;font-size:14px;letter-spacing:.02em}
+.screen-error-detail{font-size:15px;line-height:1.5}
+.screen-error-dismiss{flex:none;min-width:44px;min-height:44px;background:transparent;border:1px solid var(--line);color:var(--ivory);font:24px/1 Arial,sans-serif}
+.screen-error-dismiss:hover{border-color:var(--gold);color:var(--gold)}

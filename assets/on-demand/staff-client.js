@@ -1,3 +1,4 @@
+import {showError,clearError,installValidationFeedback} from './error-banner.js';
 import {beginPending} from './pending.js';
 import {openRoom} from './open-room.js';
 import {createClient} from '@supabase/supabase-js';
@@ -6,7 +7,8 @@ import {config} from './config.js';
 const byId=id=>document.getElementById(id), page=document.body.dataset.page;
 const portal=byId('portal');let client,current,working=false,lastIncoming=new Set(),audio=null;
 let offerCountdowns=[],lastHeartbeatAt=0,polling=false,revision=0;
-const say=text=>byId('feedback').textContent=text;
+const say=(text,error=false,background=false)=>{byId('feedback').textContent=text;if(error)showError(text,background);else clearError();};
+installValidationFeedback();
 let soundWanted=true;
 try{soundWanted=sessionStorage.getItem('thabik-request-sound')!=='muted';}catch{}
 function unlockSound(){
@@ -42,7 +44,7 @@ async function run(fn,button){
  if(working)return;
  working=true;revision++;portal.inert=true;say('');
  const finish=beginPending(button,byId('action-status'),button.textContent+' — working…');
- try{await fn();await refresh();}catch(e){if(page==='admin'&&adminTab==='Tutor accounts')try{await refresh();}catch{}say(e.message);}
+ try{await fn();await refresh();}catch(e){if(page==='admin'&&adminTab==='Tutor accounts')try{await refresh();}catch{}say(e.message,true);}
  finally{finish();working=false;portal.inert=false;offerCountdowns.forEach(tick=>tick());}
 }
 function input(label,type,value,required=true){const box=node('div'),l=node('label',label),i=node('input');i.type=type;i.value=value||'';i.required=required;l.htmlFor=i.id=crypto.randomUUID();box.append(l,i);return {box,input:i};}
@@ -134,7 +136,7 @@ function invitationsPanel(state){
   f.append(name.box,email.box,languages.box,subjects.box,send);
   f.addEventListener('submit',e=>{e.preventDefault();if(working)return;
    const langs=languages.input.value.split(',').map(s=>s.trim()).filter(Boolean),subs=subjects.input.value.split(',').map(s=>s.trim()).filter(Boolean);
-   if(!langs.length||!subs.length){say('Enter at least one language and subject.');return;}
+   if(!langs.length||!subs.length){say('Enter at least one language and subject.',true);return;}
    if(!confirm('Send a tutor invitation to '+email.input.value.trim()+'?'))return;
    run(async()=>{await staffCall('invite_tutor',{name:name.input.value.trim(),email:email.input.value.trim(),languages:langs,subjects:subs});say('Invitation sent. The tutor can sign in after setup.');},send);
   });invite.append(f);
@@ -209,9 +211,10 @@ function adminView(state){
   if(repeat.checked&&!editing.value){
    const first_day=first.input.value,last_day=last.input.value,start_time=startTime.input.value,end_time=endTime.input.value,weekdays=selectedDays();
    const dates=recurringDates(first_day,last_day,weekdays),count=dates.length*tutor_ids.length;
-   if(!tutor_ids.length){say('Select at least one tutor.');return;}
-   if(!dates.length||first_day<localDay(Date.now())||count>300){say('Choose future dates and weekdays, up to 93 days and 300 shifts per batch.');return;}
-   if(!start_time||!end_time||end_time<=start_time){say('Choose an end time after the start time on the same day.');return;}
+   if(!tutor_ids.length){say('Select at least one tutor.',true);return;}
+   if(first_day&&first_day<localDay(Date.now())){say('The first date cannot be in the past. Check the year and choose today or a future date.',true);return;}
+   if(!dates.length||count>300){say('Choose future dates and weekdays, up to 93 days and 300 shifts per batch.',true);return;}
+   if(!start_time||!end_time||end_time<=start_time){say('Choose an end time after the start time on the same day.',true);return;}
    if(!confirm('Add '+count+' approved shifts for '+tutor_ids.length+' tutor(s)?'))return;
    return run(async()=>{
     try{const saved=await staffCall('save_recurring_shifts',{tutor_ids,first_day,last_day,start_time,end_time,weekdays});scheduleWeek=monday(dates[0]);say(saved.count+' approved recurring shift(s) added.');}
@@ -219,9 +222,9 @@ function adminView(state){
    },submit);
   }
   const dates={starts_local:start.input.value,ends_local:end.input.value};
-  if(!dates.starts_local||!dates.ends_local||dates.ends_local<=dates.starts_local){say('Choose an end time after the start time.');return;}
+  if(!dates.starts_local||!dates.ends_local||dates.ends_local<=dates.starts_local){say('Choose an end time after the start time.',true);return;}
   if(editing.value){return run(async()=>{await staffCall('save_shift',{...dates,shift_id:editing.value,tutor_id:select.value});scheduleWeek=monday(dates.starts_local.slice(0,10));say('Shift updated.');},submit);}
-  if(!tutor_ids.length){say('Select at least one tutor.');return;}
+  if(!tutor_ids.length){say('Select at least one tutor.',true);return;}
   return run(async()=>{
    try{const saved=await staffCall('save_shifts',{...dates,tutor_ids});scheduleWeek=monday(dates.starts_local.slice(0,10));say(saved.count+' approved shift(s) added.');}
    catch(error){if(error.code==='shift_overlap')throw new Error('At least one selected tutor already has a shift at that time. No shifts added.');throw error;}
@@ -395,20 +398,20 @@ loginForm.addEventListener('submit',async event=>{
  event.preventDefault();if(!client||working)return;unlockSound();working=true;setLoginPending(true);say('');
  try{const {error}=await client.auth.signInWithPassword({email:byId('staff-email').value,password:byId('staff-password').value});
  if(error)throw new Error(error.code==='invalid_credentials'||(!error.code&&error.status===400)?'Incorrect email or password.':'Could not sign in. Please try again.');await enter();
- }catch(error){say(error.message);}finally{setLoginPending(false);working=false;}
+ }catch(error){say(error.message,true);}finally{setLoginPending(false);working=false;}
 });
 byId('logout').addEventListener('click',async()=>{
- if(working)return;working=true;revision++;portal.inert=true;
+ if(working)return;working=true;revision++;portal.inert=true;clearError();
  const finish=beginPending(byId('logout'),byId('action-status'),'Signing out…');
- try{if(page==='tutor'&&current?.session)await staffCall('release',{session_id:current.session.id});if(page==='tutor'&&current?.clock)await staffCall('clock_out');}catch{say('Signed out. The presence lease will expire automatically.');}
- try{const {error}=await client.auth.signOut({scope:'local'})||{};if(error)throw error;current=null;byId('staff-welcome').hidden=true;byId('staff-welcome').textContent='';portal.replaceChildren();portal.hidden=true;byId('login').hidden=false;byId('logout').hidden=true;lastIncoming=new Set();offerCountdowns=[];lastHeartbeatAt=0;scheduleWeek=null;}catch{say('Could not sign out. Please retry.');}finally{finish();portal.inert=false;working=false;}
+ try{if(page==='tutor'&&current?.session)await staffCall('release',{session_id:current.session.id});if(page==='tutor'&&current?.clock)await staffCall('clock_out');}catch{say('Signed out. The presence lease will expire automatically.',true);}
+ try{const {error}=await client.auth.signOut({scope:'local'})||{};if(error)throw error;current=null;byId('staff-welcome').hidden=true;byId('staff-welcome').textContent='';portal.replaceChildren();portal.hidden=true;byId('login').hidden=false;byId('logout').hidden=true;lastIncoming=new Set();offerCountdowns=[];lastHeartbeatAt=0;scheduleWeek=null;}catch{say('Could not sign out. Please retry.',true);}finally{finish();portal.inert=false;working=false;}
 });
 if(configured){
  client=createClient(config.supabaseUrl,config.publishableKey,{auth:{storage:sessionStorage,persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});
- enter().catch(e=>say(e.message));
+ enter().catch(e=>say(e.message,true));
  setInterval(async()=>{if(portal.hidden||working||polling||(page==='admin'&&adminTab!=='Overview'))return;
  polling=true;const started=revision;
- try{if(page==='tutor'&&current?.clock&&Date.now()-lastHeartbeatAt>=15000){await staffCall('heartbeat');lastHeartbeatAt=Date.now();}if(!working&&revision===started)await refresh(started);}catch(e){if(!working&&revision===started&&!portal.hidden){say(e.message);portal.querySelectorAll('button').forEach(b=>b.disabled=true);}}finally{polling=false;}
+ try{if(page==='tutor'&&current?.clock&&Date.now()-lastHeartbeatAt>=15000){await staffCall('heartbeat');lastHeartbeatAt=Date.now();}if(!working&&revision===started)await refresh(started);}catch(e){if(!working&&revision===started&&!portal.hidden){say(e.message,true,true);portal.querySelectorAll('button').forEach(b=>b.disabled=true);}}finally{polling=false;}
  },page==='tutor'?5000:15000);
  if(page==='tutor')setInterval(()=>offerCountdowns.forEach(tick=>tick()),1000);
-}else{say('Development backend is not connected yet.');byId('staff-sign-in').disabled=true;}
+}else{say('Development backend is not connected yet.',true);byId('staff-sign-in').disabled=true;}
