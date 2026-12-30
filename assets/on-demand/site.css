@@ -88,3 +88,12 @@ details{font-size:14px}summary{cursor:pointer;color:var(--muted)}details p{margi
 @media(prefers-reduced-motion:reduce){
  :is(button,.button){transition:none!important;transform:none!important}
 }
+
+/* Duty color supplements, never replaces, the server-provided status text. */
+.duty-label::before{content:"";display:inline-block;width:8px;height:8px;margin-right:9px;border-radius:50%;background:var(--muted);vertical-align:middle}
+.duty-ready::before{background:#78c99e}
+.duty-offered::before,.duty-preparing::before{background:var(--gold)}
+.duty-assigned_in_session::before{background:#83b9ed}
+.duty-outside_hours::before,.duty-unavailable::before,.duty-off_duty::before{background:var(--muted)}
+.account-list{margin-top:16px}
+.account-list article{padding:14px 0;border-top:1px solid var(--line)}
