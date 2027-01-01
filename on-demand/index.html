@@ -7,17 +7,14 @@
 <meta name="referrer" content="no-referrer">
 <title>On Demand preview | Thabik Tutoring</title>
 <link rel="icon" href="../media/thabikLogo.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600&family=Outfit:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="../assets/on-demand/site.css?v=screen-errors-1">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<div class="preview">Development · Dummy data only</div>
+<div class="preview" id="pilot-banner">Development · Dummy data only</div>
 <header><div class="wrap header-row"><a class="brand" href="../" aria-label="Thabik Tutoring home"><img src="../media/thabikLogo.png" alt=""><span class="wordmark">Thabik <span>Tutoring</span></span></a><nav aria-label="Main navigation"><a href="../#learning">Tutoring</a><a href="../#pricing">Packages</a><a href="./" aria-current="page">On Demand</a><a href="../#contact">Get in touch</a></nav></div></header>
 <main id="main" class="wrap simple-parent">
-<section class="hero"><div><p class="eyebrow">Thabik On Demand</p><h1>Online homework help</h1><p class="muted">Friday–Sunday, 5–8 PM · Indianapolis time</p></div></section>
+<section class="hero"><div><p class="eyebrow">Thabik On Demand</p><h1>Online homework help</h1><p class="muted">Friday–Sunday, 5–9 PM · Indianapolis time</p><p class="small muted">Special opening: Monday, January 4, 2027, 5–9 PM.</p><p class="small muted">Need assistance? <a href="tel:+13174801101">(317) 480-1101</a></p></div></section>
 <section class="panel request-panel" id="request" aria-labelledby="request-title">
 <h2 id="request-title">Request a tutor</h2>
 <p class="notice" id="preview-help">Private pilot · sample information only. No real payments.</p>
@@ -28,14 +25,24 @@
 </form>
 <form id="request-form" aria-describedby="preview-help" hidden>
 <fieldset id="request-fields" disabled>
+<fieldset id="guest-fields" hidden disabled>
+<legend>Parent or guardian</legend>
+<label for="parent-name">Parent or guardian name</label><input id="parent-name" type="text" autocomplete="name" maxlength="100" required>
+<label for="parent-phone">Phone number</label><input id="parent-phone" type="tel" autocomplete="tel" maxlength="30" required>
+<label for="consent-code">Parent consent code</label><input id="consent-code" type="text" autocomplete="off" maxlength="12" pattern="[A-Fa-f0-9]{12}" required>
+<p class="small muted">Need a consent code? Call <a href="tel:+13174801101">(317) 480-1101</a> for parent consent verification. No account required.</p>
+<details><summary>Guest free-trial privacy notice</summary>
+<p class="small">Thabik uses your name, phone number, student grade, subject and language to arrange online tutoring, verify authorization and contact you about your request. Do not enter a child's name, email, school or homework content here. Live audio, video and whiteboard interaction take place in Lessonspace; recording, transcription and automatic summaries are disabled in our classroom configuration. Your parent contact is not shared with the tutor or included in Lessonspace launch details. For privacy questions, review or deletion requests, contact <a href="mailto:thabiktutoring@thabik.com">thabiktutoring@thabik.com</a> or call <a href="tel:+13174801101">(317) 480-1101</a>. No payment card or charge is required for the free trial.</p>
+</details>
+</fieldset>
 <div class="fields">
 <div><label for="grade">Student grade</label><select id="grade" name="grade" required><option>Kindergarten</option><option>Grade 1</option><option>Grade 2</option><option>Grade 3</option><option>Grade 4</option><option selected>Grade 5</option><option>Grade 6</option><option>Grade 7</option><option>Grade 8</option></select></div>
 <div><label for="subject">Subject</label><select id="subject" name="subject" required></select></div>
 <div class="full"><label for="language">Preferred language</label><select id="language" name="language" required></select></div>
 </div>
-<p class="small muted sample-topic">Sample assignment: understanding equivalent fractions.</p>
-<label class="consent" for="consent"><input id="consent" name="consent" type="checkbox" required><span>I acknowledge parental authorization for this sample session. No charges will be made.</span></label>
-<button id="request-submit" class="button" type="submit">Request a tutor</button>
+<p class="small muted sample-topic" id="sample-topic">Sample assignment: understanding equivalent fractions.</p>
+<label class="consent" for="consent"><input id="consent" name="consent" type="checkbox" required><span id="consent-copy">I acknowledge parental authorization for this sample session. No charges will be made.</span></label>
+<button id="request-submit" class="button" type="submit">Call for a tutor</button>
 </fieldset>
 </form>
 <section id="request-status" class="waiting" hidden aria-labelledby="status-title">
@@ -45,6 +52,6 @@
 <span id="action-status" class="action-status" role="status"></span><p id="message" role="status" class="small"></p>
 <noscript><p class="notice">JavaScript is required to request a tutor.</p></noscript>
 </section>
-</main><footer><div class="wrap"><span>© 2026 Thabik Tutoring</span><span>Development preview · Indianapolis, Indiana</span></div></footer>
-<script type="module" src="../assets/on-demand/parent.js?v=screen-errors-1"></script>
+</main><footer><div class="wrap"><span>© Thabik Tutoring</span><span id="footer-mode">Development preview · Indianapolis, Indiana</span></div></footer>
+<script type="module" src="../assets/on-demand/parent.js?v=pilot-readiness-1"></script>
 </body></html>

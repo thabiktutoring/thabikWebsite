@@ -40,11 +40,11 @@ async function staffCall(action,data={}){
  if(!sessionData.session)throw new Error('Please sign in again.');
  return call(action,data,sessionData.session.access_token);
 }
-async function run(fn,button){
+async function run(fn,button,refreshAfter=true){
  if(working)return;
  working=true;revision++;portal.inert=true;say('');
  const finish=beginPending(button,byId('action-status'),button.textContent+' — working…');
- try{await fn();await refresh();}catch(e){if(page==='admin'&&adminTab==='Tutor accounts')try{await refresh();}catch{}say(e.message,true);}
+ try{await fn();if(refreshAfter)await refresh();}catch(e){if(refreshAfter&&page==='admin'&&['Tutor accounts','Finances','Guest trial'].includes(adminTab))try{await refresh();}catch{}say(e.message,true);}
  finally{finish();working=false;portal.inert=false;offerCountdowns.forEach(tick=>tick());}
 }
 function input(label,type,value,required=true){const box=node('div'),l=node('label',label),i=node('input');i.type=type;i.value=value||'';i.required=required;l.htmlFor=i.id=crypto.randomUUID();box.append(l,i);return {box,input:i};}
@@ -63,23 +63,45 @@ function shiftsPanel(state){
  return s;
 }
 function tutorView(state){
+ const previousClock=current?.clock, automatic=state.last_clock_out;
+ if(previousClock?.id&&!state.clock&&automatic?.id===previousClock.id&&automatic.reason){
+  const message=automatic.needs_review?'Automatically clocked out. Attendance is marked for review.':'Automatically clocked out. Thank you for your shift.';
+  say(message);
+  // Warm two-note confirmation sound, distinct from the urgent request tone.
+  // Respect mute and autoplay restrictions; a visual message is always shown.
+  if(soundWanted&&audio?.state==='running'){
+   try{
+    for(const [frequency,offset] of [[392,0],[523.25,.15]]){
+     const tone=audio.createOscillator(),gain=audio.createGain(),start=audio.currentTime+offset;
+     tone.type='sine';tone.frequency.value=frequency;tone.connect(gain);gain.connect(audio.destination);
+     if(gain.gain.setValueAtTime&&gain.gain.exponentialRampToValueAtTime){
+      gain.gain.setValueAtTime(.001,start);gain.gain.exponentialRampToValueAtTime(.045,start+.04);
+      gain.gain.exponentialRampToValueAtTime(.001,start+.36);
+     }else gain.gain.value=.035;
+     tone.start(start);tone.stop(start+.38);
+    }
+   }catch{/* Audio never controls the clock. */}
+  }
+ }
  current=state;offerCountdowns=[];const grid=node('div',undefined,'portal-grid');
  const work=section(state.session?'Current assignment':state.eligible?'Ready for requests':state.clock?'Clocked in':'Off duty');
  work.append(note(`${state.name} · ${state.languages.join(', ')}`));
  if(state.clock)work.append(note('Clocked in '+time(state.clock.clocked_in_at)));
+ if(state.clock&&state.clock_hold&&state.shifts.some(s=>s.id===state.clock.shift_id&&Date.parse(s.ends_at)<=Date.now()))work.append(note('Your scheduled shift has ended. Finish this session; you will be clocked out automatically after the classroom is resolved.'));
  if(state.session){
   const a=state.session;work.append(node('h3',`${a.grade} · ${a.subject} · ${a.language}`),node('p',a.description));
-  const join=button('Join classroom',()=>openRoom(()=>staffCall('tutor_join',{request_id:a.request_id})));join.disabled=!state.classroom_status?.join_enabled;
+  const join=button('Join classroom',()=>openRoom(()=>staffCall('tutor_join',{request_id:a.request_id,...(a.intake_kind==='guest'?{guest:true}:{})})));join.disabled=!state.classroom_status?.join_enabled||a.closing===true;
   const finish=button('Finish session',async()=>{
    if(confirm('Use End Session for All in Lessonspace, then finish this assignment. Continue?'))await staffCall('release',{session_id:a.id});
   },true);
-  work.append(actions(join,finish),note('Room access expires '+time(a.expires_at)+'.'));
+  finish.disabled=a.closing===true;
+  work.append(actions(join,finish),note(a.closing?'Waiting for Lessonspace to confirm the classroom has ended.':a.flexible?'Tutor until the student is finished. Use End Session for All in Lessonspace before finishing here.':'Room access expires '+time(a.expires_at)+'.'));
  } else if(state.clock&&!state.eligible){
   work.append(note(state.open?'Finishing classroom. Checking Lessonspace automatically; contact Management if it stays unavailable.':'Outside service hours.'));
  } else if(!state.clock){work.append(note('Clock in during an approved shift.'));}
  const sound=button(!soundWanted?'Enable request sound':audio?.state==='running'?'Mute request sound':'Enable request sound',toggleSound,true,false);
  sound.setAttribute('aria-label',!soundWanted?'Request sound muted. Enable request sound':audio?.state==='running'?'Request sound enabled. Mute request sound':'Request sound on by default. Click to allow browser audio');
- const controls=actions(sound);if(state.clock&&!state.session)controls.append(button('Clock out',async()=>{await staffCall('clock_out');say('Clocked out successfully.');},true));work.append(controls);
+ const controls=actions(sound);if(state.clock&&!state.session&&!state.clock_hold)controls.append(button('Clock out',async()=>{await staffCall('clock_out');say('Clocked out successfully.');},true));work.append(controls);
  grid.append(work);
  const incoming=section('Incoming requests');incoming.setAttribute('aria-live','polite');
  const next=new Set(state.incoming.map(r=>r.id));
@@ -146,6 +168,120 @@ function invitationsPanel(state){
  if(!list?.invitations?.length)history.append(note('No invitations yet.'));
  return [invite,history];
 }
+function costPreview(state){
+ const panel=node('details'), provider=input('Total Lessonspace cost ($)','text','',false),fees=input('Estimated Stripe fees if paid ($)','text','',false);
+ const output=node('div');output.setAttribute('aria-live','polite');
+ const amount=c=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(c/100);
+ const cents=value=>{
+  const m=/^(\d{1,9})(?:\.(\d{1,2}))?$/.exec(value.trim());
+  return m?Number(m[1])*100+Number((m[2]||'').padEnd(2,'0')):null;
+ };
+ function render(){
+  const {payroll_cents:pay,revenue_cents:revenue}=state.ledger.totals||{};
+  output.replaceChildren();
+  if(![pay,revenue].every(v=>Number.isSafeInteger(v)&&v>=0&&v<1e13)){
+   output.append(note('Approved totals unavailable.'));return;
+  }
+  const cost=cents(provider.input.value),fee=cents(fees.input.value);
+  if(cost===null){output.append(note('Enter a nonnegative Lessonspace cost to the nearest cent.'));return;}
+  const trial=pay+cost;
+  output.append(node('p','Free trial cost: '+amount(trial)),note('Family charge: $0.00'));
+  if(fee===null){output.append(note('Enter estimated fees to compare paid tutoring.'));return;}
+  output.append(node('p','Projected paid contribution: '+amount(revenue-trial-fee)),
+   note('Break-even revenue at these costs: '+amount(trial+fee)));
+ }
+ panel.append(node('summary','Free trial cost & paid comparison'),
+  note('All approved development entries combined, including samples. Enter costs for the same work. Missing attendance, unapproved payroll and overhead are excluded. Stripe test payments do not count as income.'),
+  provider.box,fees.box,output,note('Estimates reset on refresh. No payments or records are changed.'));
+ for(const field of [provider.input,fees.input]){field.inputMode='decimal';field.addEventListener('input',render);}
+ render();return panel;
+}
+// Reports deliberately contain no parent or child details. Keep an explicit
+// field allowlist even if the server later adds fields to the response.
+const periodFields={
+ payroll:['activity','local_clock_in_date','tutor','tutor_id','clock_id','clock_in_utc','clock_out_utc','scheduled_end_utc','auto_clock_out_reason','needs_review','clock_reviewed','estimate_status','recorded_clock_ms','estimated_worked_ms','active_ms','standby_ms','extra_active_ms','extra_standby_ms','active_hourly_cents','standby_hourly_cents','estimate_cents','estimate_id'],
+ sessions:['intake_kind','billing_mode','local_request_date','request_id','request_state','created_utc','accepted_utc','ended_utc','tutor','tutor_id','attendance_status','verified_shared_ms','provider_billable_seconds','hypothetical_hourly_cents','billing_increment_minutes','hypothetical_charge_cents','estimate_status','family_charge_cents','stripe_test_state','stripe_test_collected_cents','stripe_test_refunded_cents','stripe_test_disputed']
+};
+function periodCsv(kind,rows){
+ const headers=periodFields[kind];
+ if(!headers||!Array.isArray(rows)||rows.length>1000)throw Error('Report unavailable. Try a shorter date range.');
+ function cell(value){
+  if(value==null)return '';
+  if(typeof value==='number'&&Number.isSafeInteger(value))return String(value);
+  if(typeof value==='boolean')return String(value);
+  if(typeof value!=='string')throw Error('Report unavailable. Invalid record.');
+  // Quote fields and neutralize spreadsheet formulas, including hidden
+  // whitespace and control characters ahead of a formula prefix.
+  if(/^[\s\u0000-\u001f\u007f\u200b\u200c\u200d\u2060]*[=+\-@]/u.test(value)||/^[\t\r\n]/.test(value))value="'"+value;
+  return '"'+value.replaceAll('"','""')+'"';
+ }
+ return [headers.join(','),...rows.map(row=>headers.map(key=>cell(row[key])).join(','))].join('\r\n')+'\r\n';
+}
+function periodReports(){
+ const panel=node('details');
+ const today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Indianapolis',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+ const day=Object.fromEntries(today.map(x=>[x.type,x.value]));
+ const endDate=day.year+'-'+day.month+'-'+day.day;
+ const start=input('First date','date',day.year+'-'+day.month+'-01'),end=input('Last date (inclusive)','date',endDate);
+ const result=node('div');result.setAttribute('aria-live','polite');
+ function dateRange(){
+  const from=start.input.value,to=end.input.value;
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(from)||!/^\d{4}-\d{2}-\d{2}$/.test(to)||from>to||
+     Date.parse(to)-Date.parse(from)>30*86400000)throw Error('Choose a valid date range of up to 31 days.');
+  return {from,to};
+ }
+ async function report(kind,from,to){
+  const response=await staffCall('period_finance_report',{start:from,end:to,kind});
+  if(response?.kind!==kind||response.start!==from||response.end!==to||response.development_only!==true||
+    !Array.isArray(response.rows)||response.rows.length>1000)throw Error('Report unavailable.');
+  return response.rows;
+ }
+ const totals=node('button','View totals','button');totals.type='button';
+ totals.addEventListener('click',()=>run(async()=>{
+  result.replaceChildren();
+  const {from,to}=dateRange();
+  const [clocks,sessions]=await Promise.all([report('payroll',from,to),report('sessions',from,to)]);
+  const sum=(rows,key)=>rows.reduce((total,r)=>{
+   if(!Number.isSafeInteger(r[key])||r[key]<0)throw Error('Report contains an invalid amount. Review the records.');
+   return total+r[key];
+  },0);
+  const money=c=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(c/100);
+  for(const activity of ['guest_trial','sample']){
+   const visits=sessions.filter(x=>x.intake_kind===(activity==='guest_trial'?'guest':'sample'));
+   const shifts=clocks.filter(x=>x.activity===activity);
+   const approved=shifts.filter(x=>x.estimate_status==='approved_estimate');
+   const verified=visits.filter(x=>x.attendance_status==='verified');
+   const priced=visits.filter(x=>x.estimate_status==='approved_estimate');
+   const pending=shifts.length-approved.length;
+   const missing=visits.filter(x=>['open','attendance_review_needed'].includes(x.attendance_status)||
+    (x.attendance_status==='verified'&&x.estimate_status!=='approved_estimate')).length;
+   result.append(node('h3',activity==='guest_trial'?'Guest free trial':'Sample tests'),
+    note(visits.length+' request(s) · '+shifts.length+' clock record(s)'),
+    note('Approved payroll estimate: '+money(sum(approved,'estimate_cents'))+' · '+pending+' clock(s) not approved'),
+    note('Approved hypothetical revenue: '+money(sum(priced,'hypothetical_charge_cents'))+' · '+missing+' request(s) still open or needing attendance/estimate review'),
+    note('Verified Lessonspace time: '+(sum(verified,'provider_billable_seconds')/60).toFixed(1)+' min'));
+  }
+  result.append(note(clocks.filter(x=>x.activity==='mixed_review').length+' mixed-mode clock(s) excluded from both totals; review separately.'),
+   note('Free trial: $0 collected. Stripe test payments are not income. Estimates exclude unresolved records, unapproved time, fees and other costs.'));
+ },totals,false));
+ for(const field of [start.input,end.input])field.addEventListener('change',()=>result.replaceChildren());
+ function exportButton(label,kind){
+  const b=node('button',label,'button secondary');b.type='button';
+  b.addEventListener('click',()=>run(async()=>{
+   const {from,to}=dateRange();
+   const rows=await report(kind,from,to);
+   const csv=periodCsv(kind,rows);
+   const url=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}));
+   const link=node('a');link.href=url;link.download='thabik-'+kind+'-'+from+'-to-'+to+'.csv';
+   try{document.body.append(link);link.click();}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}
+   say('Report downloaded · '+rows.length+' record(s).');
+  },b,false));
+  return b;
+ }
+ panel.append(node('summary','Date-range totals & exports'),note('Indianapolis dates · up to 31 days. Requests are grouped by request date; entire clocks by clock-in date. Blanks mean unknown or not applicable, not zero. Amounts are cents; durations are milliseconds unless specified. Estimates are not payments.'),
+  start.box,end.box,actions(totals,exportButton('Download payroll CSV','payroll'),exportButton('Download sessions CSV','sessions')),result);
+ return panel;
+}
 function adminView(state){
  current=state;const grid=node('div',undefined,'portal-grid');const settings=section('Pilot settings');const form=node('form');
  const enabled=node('input');enabled.type='checkbox';enabled.checked=state.settings.intake_enabled;const e=node('label',undefined,'check');e.append(enabled,document.createTextNode('Accept sample requests'));
@@ -156,7 +292,7 @@ function adminView(state){
   intake_enabled:enabled.checked,test_hours_override:override.checked,
   client_hourly_cents:state.settings.client_hourly_cents,billing_increment_minutes:state.settings.billing_increment_minutes
  }),saveSettings);});
- settings.append(note('Friday–Sunday · 5–8 PM · Indianapolis time'),form);grid.append(settings);
+ settings.append(note('Friday–Sunday · 5–9 PM · Indianapolis time (special opening Monday, Jan 4, 2027)'),form);grid.append(settings);
  const profiles=section('Tutor profiles');
  for(const tutor of state.tutors){const f=node('form');f.append(node('h3',tutor.name));const languages=input('Languages, separated by commas','text',tutor.languages.join(', '));const subjects=input('Subjects, separated by commas','text',tutor.subjects.join(', '));const saveProfile=node('button','Save profile','button secondary');f.append(languages.box,subjects.box,saveProfile);
  f.addEventListener('submit',e=>{e.preventDefault();run(()=>staffCall('save_tutor',{tutor_id:tutor.id,languages:languages.input.value.split(',').map(s=>s.trim()).filter(Boolean),subjects:subjects.input.value.split(',').map(s=>s.trim()).filter(Boolean)}),saveProfile);});profiles.append(f);}
@@ -180,7 +316,7 @@ function adminView(state){
  const repeatLabel=node('label',undefined,'check');repeatLabel.append(repeat,document.createTextNode('Repeat weekly'));
  const repeatFields=node('fieldset',undefined,'recurring-fields');repeatFields.append(node('legend','Recurring schedule'));
  const first=input('First date','date',localDay(Date.now())),last=input('Last date (inclusive)','date',localDay(Date.now()));
- const startTime=input('Start time','time','17:00'),endTime=input('End time','time','20:00');
+ const startTime=input('Start time','time','17:00'),endTime=input('End time','time','21:00');
  const weekdays=node('div',undefined,'weekday-choices');const dayChecks=[];
  dayNames.forEach((name,i)=>{const c=node('input');c.type='checkbox';c.value=String(i+1);c.checked=i>=4;const l=node('label',undefined,'check');l.append(c,document.createTextNode(name));weekdays.append(l);dayChecks.push(c);c.addEventListener('change',()=>updatePreview());});
  const preview=note('');preview.setAttribute('aria-live','polite');
@@ -310,9 +446,9 @@ function adminView(state){
  }
  if(!state.tutors.some(t=>t.enabled))available.append(note('No enabled tutors.'));
  const reconciliation=section('Classrooms');
- const holds=(state.unresolved_classrooms||[]).filter(r=>r.reservation_state==='quarantined');
+ const holds=(state.unresolved_classrooms||[]).filter(r=>r.reservation_state==='quarantined'||r.manual_review_ready===true);
  const background=(state.unresolved_classrooms||[]).filter(r=>r.reservation_state==='pilot_ended');
- const active=(state.unresolved_classrooms||[]).filter(r=>!['quarantined','pilot_ended'].includes(r.reservation_state));
+ const active=(state.unresolved_classrooms||[]).filter(r=>!['quarantined','pilot_ended'].includes(r.reservation_state)&&!r.manual_review_ready);
  if(background.length)reconciliation.append(note(background.length+' finished sample room(s) awaiting original link expiry.'));
  if(active.length)reconciliation.append(note(`${active.length} classroom(s) in use or preparing.`));
  if(!holds.length&&!active.length)reconciliation.append(note('No classrooms blocking new requests.'));
@@ -326,11 +462,22 @@ function adminView(state){
  const provider=node('a','Open Lessonspace sessions','button secondary');provider.href='https://www.thelessonspace.com/sessions';provider.target='_blank';provider.rel='noopener noreferrer';
  reconciliation.append(provider);
  const tabs=node('div',undefined,'actions portal-nav');tabs.setAttribute('aria-label','Management sections');
- for(const label of ['Overview','Tutors & Shifts','Tutor accounts','Settings']){
+ for(const label of ['Overview','Tutors & Shifts','Tutor accounts','Guest trial','Finances','Settings']){
   const b=node('button',label,'button'+(label===adminTab?'':' secondary'));b.type='button';b.setAttribute('aria-pressed',String(label===adminTab));b.onclick=()=>run(async()=>{adminTab=label;},b);tabs.append(b);
  }
  const refreshButton=button('Refresh',async()=>{},true);tabs.append(refreshButton);
- if(adminTab==='Overview')grid.replaceChildren(queue,available,reconciliation);
+ if(adminTab==='Overview'){
+  grid.replaceChildren(queue,available,reconciliation);
+  const callbackRecords=(state.guest_callbacks||[]).filter(r=>r.parent_name&&r.parent_phone);
+  if(callbackRecords.length){
+   const callbacks=section('Guest family follow-up');
+   for(const r of callbackRecords){
+    const card=listItem(r.parent_name+' · '+r.parent_phone);
+    card.append(note('Request #'+r.display_id+' · '+r.subject+' · '+r.language+' · '+r.state));callbacks.append(card);
+   }
+   grid.append(callbacks);
+  }
+ }
  if(adminTab==='Settings')grid.replaceChildren(settings);
  if(adminTab==='Tutor accounts'){
   const accounts=section('Tutor access');
@@ -366,6 +513,163 @@ function adminView(state){
   applyFilter();
   grid.replaceChildren(...invitationsPanel(state),accounts);
  }
+ if(adminTab==='Guest trial'){
+  const mode=section('Guest trial'), grants=section('Consent codes');
+  const g=state.guest;
+  if(!g){mode.append(note('Guest settings unavailable. No access changes were made.'));}
+  else{
+   mode.append(note(g.enabled?'Guest free trial open during service hours.':'Guest intake disabled.'),
+    note(g.flexible_enabled?'Flexible classroom length enabled for new assignments.':'New classrooms use the existing sample deadline.'),
+    note('Guest access requires verified classroom link isolation and documented parental consent. No account or card is required.'));
+   const flexible=button(g.flexible_enabled?'Disable flexible sample rooms':'Enable flexible sample rooms',async()=>{
+    if(confirm('Change the policy for new sample classrooms?'))await staffCall('guest_mode',{enabled:false,flexible:!g.flexible_enabled});
+   },true);
+   flexible.disabled=g.enabled||(!g.flexible_enabled&&!g.flexible_configured);mode.append(flexible);
+   const toggle=button(g.enabled?'Pause guest requests':'Enable guest free trial',async()=>{
+    if(confirm(g.enabled?'Pause new guest requests? Current sessions are unaffected.':'Open new guest requests during service hours? Confirm consent and provider checks are complete.'))
+     await staffCall('guest_mode',{enabled:!g.enabled,flexible:true});
+   },true);toggle.disabled=!g.enabled&&!(g.guest_configured&&g.flexible_configured&&g.session_links_verified);mode.append(toggle);
+   if(!g.session_links_verified)mode.append(note('Real guest intake is locked until classroom link isolation has been independently verified.'));
+   const name=input('Parent or guardian name','text',''),phone=input('Phone number','tel',''),reference=input('Consent evidence reference','text','');
+   const reviewed=node('input');reviewed.type='checkbox';reviewed.id='guest-consent-reviewed';
+   const label=node('label','I verified parental authorization and delivered the reviewed privacy notice.');label.htmlFor=reviewed.id;
+   const create=button('Create consent code',async()=>{
+    if(!reviewed.checked||!name.input.value.trim()||!phone.input.value.trim()||!reference.input.value.trim())throw Error('Verify consent and complete the parent details first.');
+    const result=await staffCall('guest_consent_grant',{name:name.input.value.trim(),phone:phone.input.value.trim(),method:'documented_phone_consent',reference:reference.input.value.trim()});
+    say('Consent code: '+result.code+' · expires '+time(result.expires_at)+'. Share privately with the verified parent.');
+   });
+   create.disabled=!(g.guest_configured&&g.session_links_verified);
+   grants.append(note('Codes are single-use and expire after 24 hours. Keep the evidence reference internal; do not enter homework or student details.'),name.box,phone.box,reference.box,reviewed,label,create);
+   function contactCard(record){
+    const card=listItem(record.parent_name+' · '+record.parent_phone);
+    const expired=Date.parse(record.expires_at)<=Date.now();
+    card.append(note(record.used?(record.display_id?'Request #'+record.display_id+' · '+record.request_state:'Used'):record.revoked_at?'Revoked':expired?'Expired':'Available until '+time(record.expires_at)));
+    if(!record.used&&!record.revoked_at&&!expired)card.append(button('Revoke code',async()=>{if(confirm('Revoke this unused consent code?'))await staffCall('guest_consent_revoke',{id:record.id});},true));
+    if(record.removable===true)card.append(button('Remove contact',async()=>{
+     if(!confirm('Permanently remove this saved guardian name, phone and consent reference from On Demand? Any unused code will be revoked. Request and financial records remain.'))return;
+     if(await staffCall('guest_contact_remove',{id:record.id,confirmed:true})!==true)throw Error('Contact could not be removed.');
+     say('Saved contact removed.');
+    },true));
+    else if(record.used&&record.removable===false)card.append(note('Contact retained while request or classroom is unresolved.'));
+    return card;
+   }
+   const lookup=node('details');lookup.append(node('summary','Find saved contacts'));
+   const query=input('Exact phone number','tel',''),results=node('div');results.setAttribute('aria-live','polite');
+   const search=node('button','Find contacts','button secondary');search.type='button';
+   search.addEventListener('click',()=>run(async()=>{
+    results.replaceChildren();
+    const data=await staffCall('guest_contact_search',{phone:query.input.value.trim()});
+    if(!Array.isArray(data?.records))throw Error('Contact search unavailable.');
+    if(!data.records.length)results.append(note('No matching saved contacts.'));
+    else for(const record of data.records)results.append(contactCard(record));
+    if(data.more)results.append(note('More matching records exist. Search again after completing reviewed removals.'));
+   },search,false));
+   query.input.addEventListener('input',()=>results.replaceChildren());
+   lookup.append(note('Use only after verifying the guardian. Removing contact here does not delete external consent evidence or Lessonspace data.'),query.box,search,results);
+   grants.append(lookup);
+   for(const record of g.grants||[])grants.append(contactCard(record));
+  }
+  grid.replaceChildren(mode,grants);
+ }
+ if(adminTab==='Finances'){
+  const summary=section('Sample finances'), sessions=section('Session attendance'), payroll=section('Tutor clock records');
+  const money=c=>'$'+(Number(c)/100).toFixed(2), duration=ms=>Math.floor(ms/60000)+'m '+Math.floor(ms/1000)%60+'s';
+  summary.append(note('Development only. No real customer payments or tutor payroll are posted.'));
+  if(state.finance&&state.ledger){
+   const totals=state.ledger.totals||{};
+   summary.append(note('Provisional customer rate: '+money(state.settings.client_hourly_cents)+'/hour · '+state.settings.billing_increment_minutes+' minute increments'),
+    note('Provisional tutor rates: $20/hour active · $5/hour standby'),
+    note('Approved hypothetical revenue (not collected): '+money(totals.revenue_cents||0)),
+    note('Approved sample payroll: '+money(totals.payroll_cents||0)),
+    note('Sample difference before Lessonspace, Stripe and other costs: '+money((totals.revenue_cents||0)-(totals.payroll_cents||0))),
+    note('Verified Lessonspace billable time: '+duration((state.ledger.provider_billable_seconds||0)*1000)));
+   summary.append(costPreview(state),periodReports());
+   const stripe=state.stripe;
+   if(stripe?.configured||stripe?.enabled||stripe?.payments?.length){
+    if(Number.isSafeInteger(stripe.test_undisputed_cents))summary.append(note('Stripe TEST after refunds, excluding disputes: '+money(stripe.test_undisputed_cents)),note('Test refunds: '+money(stripe.test_refunded_cents)+' · Needs review: '+stripe.review_count));
+    summary.append(note('Billing mode: '+(stripe.enabled?'Stripe test cards':'Free trial — no card required')),
+      note('Stripe TEST payments confirmed: '+money(stripe.test_collected_cents||0)),
+      button(stripe.enabled?'Return to free trial':'Enable Stripe test cards',async()=>{
+       if(confirm(stripe.enabled?'Return new sample requests to free trial?':'Require Stripe test cards for new sample requests? No real payments are possible.'))
+        await staffCall('stripe_test_mode',{enabled:!stripe.enabled});
+      },true));
+   }else summary.append(note('Stripe test mode unavailable. Free-trial requests do not require a card.'));
+   for(const r of state.finance.sessions||[]){
+    const item=listItem('Request #'+r.display_id+' · '+(r.intake_kind==='guest'?'Guest trial':'Sample')+' · '+r.subject+' · '+r.state);
+    item.append(note(time(r.created_at)+' · '+(r.tutor||'Unassigned')));
+    const e=state.ledger.entries.find(x=>x.kind==='customer_charge'&&Number(x.display_id)===Number(r.display_id));
+    if(e){
+     item.append(note('Verified shared time: '+duration(e.evidence_snapshot.shared_ms)),note('Sample charge estimate: '+money(e.amount_cents)+' · '+e.status));
+     const payment=stripe?.payments?.find(p=>Number(p.entry_id)===Number(e.id));
+     const paidTest=r.billing_mode==='stripe_test'||stripe?.test_request_ids?.some(id=>Number(id)===Number(r.display_id));
+     if(payment){
+      item.append(note('Stripe TEST payment: '+(payment.disputed?'disputed — review in Stripe':payment.state==='succeeded'?'confirmed':payment.state==='review'?'review needed — do not retry':'reserved — check Stripe')));
+      if(payment.refunded_cents>0)item.append(note('Test refund: '+money(payment.refunded_cents)));
+      if(payment.verified_at)item.append(note('Checked with Stripe '+time(payment.verified_at)));
+     }
+     else if(paidTest&&e.status==='approved_sample'&&Number(e.amount_cents)>0&&stripe?.enabled&&stripe?.configured)
+      item.append(button('Charge saved TEST card',async()=>{
+       if(confirm('Create a simulated Stripe payment of '+money(e.amount_cents)+'? No real money moves.'))await staffCall('stripe_test_charge',{entry_id:Number(e.id),expected_cents:Number(e.amount_cents)});
+      },true));
+     else if(!paidTest)item.append(note('Free trial — no payment.'));
+     else item.append(note('Stripe TEST payment not collected.'));
+    }
+    else if(r.ended_at&&['expired','cancelled','completed'].includes(r.state)&&pilotSite)item.append(button('Record verified attendance',async()=>{
+      if(confirm('Record verified attendance and a sample estimate only? No payment will be collected.'))await staffCall('attendance_record',{display_id:Number(r.display_id)});
+    },true));
+    sessions.append(item);
+   }
+   if(!state.finance.sessions?.length)sessions.append(note('No session records.'));
+   for(const c of state.finance.clocks||[]){
+    const item=listItem(c.tutor+' · '+time(c.clocked_in_at));
+    item.append(note(c.clocked_out_at?'Clock out: '+time(c.clocked_out_at):'Clock open'));
+    const e=state.ledger.entries.find(x=>x.kind==='tutor_payroll'&&x.clock_id===c.id);
+    if(e){
+     item.append(note('Active: '+duration(e.evidence_snapshot.active_ms)+' · Standby: '+duration(e.evidence_snapshot.standby_ms)),note('Sample pay: '+money(e.amount_cents)+' · '+e.status));
+     if(e.evidence_snapshot.extra_active_ms!==undefined)item.append(note('Extra time tutored: '+duration(e.evidence_snapshot.extra_active_ms)),note('Other reviewed post-shift time: '+duration(e.evidence_snapshot.extra_standby_ms)));
+    }
+    else if(c.clocked_out_at){
+     const shift=state.shifts.find(s=>s.id===c.shift_id);
+     const scheduledEnd=c.scheduled_end||shift?.ends_at;
+     const extra=scheduledEnd&&Date.parse(c.clocked_out_at)>Date.parse(scheduledEnd);
+     if(extra)item.append(note('Post-shift time: record verified attendance before confirming the clock.'));
+     if(c.needs_review&&!state.ledger.reviewed_clocks?.includes(c.id))item.append(note('Flagged clock needs independent review before payroll.'),button('Review recorded clock',async()=>{
+      const reason=prompt('Enter the evidence/reason the entire recorded clock window is correct:');
+      if(reason?.trim())await staffCall('sample_clock_review',{clock_id:c.id,expected_end:c.clocked_out_at,reason:reason.trim()});
+     },true));
+     else if(pilotSite)item.append(button('Prepare sample payroll',async()=>{
+      if(confirm('Calculate a development-only payroll estimate using verified attendance? No money will be sent.'))await staffCall('sample_payroll_prepare',{clock_id:c.id});
+     },true));
+    }
+    payroll.append(item);
+   }
+   if(!state.finance.clocks?.length)payroll.append(note('No clock records.'));
+   const approvals=section('Sample ledger approvals');
+   for(const e of state.ledger.entries.filter(e=>e.status==='draft')){
+    const item=listItem((e.kind==='customer_charge'?'Sample charge':'Sample pay')+' #'+e.id+' · '+money(e.amount_cents));
+    item.append(button('Approve sample',async()=>{
+     const reason=prompt('Approve this estimate as sample only. Enter a reason:');
+     if(reason?.trim())await staffCall('sample_entry_approve',{entry_id:Number(e.id),expected_cents:Number(e.amount_cents),reason:reason.trim()});
+    },true));approvals.append(item);
+   }
+   if(!state.ledger.entries.some(e=>e.status==='draft'))approvals.append(note('No sample drafts awaiting approval.'));
+   grid.replaceChildren(summary,sessions,payroll,approvals);
+  }else{
+   summary.append(note('Financial reporting is unavailable. No amounts were calculated or posted.'));
+   grid.replaceChildren(summary);
+  }
+ }
+ if(adminTab==='Overview'&&Array.isArray(state.operation_alerts)&&state.operation_alerts.length){
+  const alerts=section('Availability alerts');
+  const labels={no_clocked_in_tutor:'No tutor clocked in during service hours',no_live_offer:'Request waiting without a tutor',wait_expired:'Request wait expired'};
+  for(const a of state.operation_alerts){
+   const card=listItem(labels[a.reason]||'Availability issue');
+   if(a.subject)card.append(note([a.subject,a.language,a.grade].filter(Boolean).join(' · ')));
+   const delivery={pending:'Email pending',sending:'Email pending',sent:'Accepted by email sender',review:'Email needs review'};
+   card.append(note(time(a.created_at)+(a.resolved_at?' · Closed':' · Open')),note(delivery[a.delivery_state]||'Email status unavailable'));alerts.append(card);
+  }
+  grid.append(alerts);
+ }
  if(adminTab==='Tutors & Shifts')grid.replaceChildren(calendar,shifts,profiles);
  portal.replaceChildren(tabs,grid);
 }
@@ -373,7 +677,12 @@ async function refresh(backgroundRevision=null){
  const tab=adminTab;
  const state=await staffCall(page==='admin'?'admin_state':'tutor_state');
  if(page==='admin'&&tab==='Tutor accounts')state.invites=await staffCall('list_tutor_invites');
- if(page==='tutor'&&state.session){try{state.classroom_status=await staffCall('tutor_classroom_scope',{request_id:state.session.request_id});}catch{/* Keep safe default. */}}
+ if(page==='admin'&&tab==='Guest trial'){try{state.guest=await staffCall('guest_consent_list');}catch{/* No changes if unavailable. */}}
+ if(page==='admin'&&tab==='Finances'){
+  try{state.finance=await staffCall('finance_report');state.ledger=await staffCall('sample_ledger_report');state.stripe=await staffCall('stripe_test_report');}
+  catch{/* Keep financial actions disabled if reporting is unavailable. */}
+ }
+ if(page==='tutor'&&state.session){try{state.classroom_status=await staffCall('tutor_classroom_scope',{request_id:state.session.request_id,...(state.session.intake_kind==='guest'?{guest:true}:{})});}catch{/* Keep safe default. */}}
  if(backgroundRevision!==null&&(working||revision!==backgroundRevision||portal.hidden||tab!==adminTab))return;
  if(page==='admin')adminView(state);else tutorView(state);
 }
@@ -401,10 +710,10 @@ loginForm.addEventListener('submit',async event=>{
  }catch(error){say(error.message,true);}finally{setLoginPending(false);working=false;}
 });
 byId('logout').addEventListener('click',async()=>{
- if(working)return;working=true;revision++;portal.inert=true;clearError();
+ if(working)return;if(page==='tutor'&&(current?.session||current?.clock_hold)){say('Finish your session and wait for classroom closure before signing out.',true);return;}working=true;revision++;portal.inert=true;clearError();
  const finish=beginPending(byId('logout'),byId('action-status'),'Signing out…');
- try{if(page==='tutor'&&current?.session)await staffCall('release',{session_id:current.session.id});if(page==='tutor'&&current?.clock)await staffCall('clock_out');}catch{say('Signed out. The presence lease will expire automatically.',true);}
- try{const {error}=await client.auth.signOut({scope:'local'})||{};if(error)throw error;current=null;byId('staff-welcome').hidden=true;byId('staff-welcome').textContent='';portal.replaceChildren();portal.hidden=true;byId('login').hidden=false;byId('logout').hidden=true;lastIncoming=new Set();offerCountdowns=[];lastHeartbeatAt=0;scheduleWeek=null;}catch{say('Could not sign out. Please retry.',true);}finally{finish();portal.inert=false;working=false;}
+ try{if(page==='tutor'&&current?.clock)await staffCall('clock_out');}catch(e){say(e.message,true);finish();portal.inert=false;working=false;return;}
+ try{const {error}=await client.auth.signOut({scope:'local'})||{};if(error)throw error;current=null;say('');byId('staff-welcome').hidden=true;byId('staff-welcome').textContent='';portal.replaceChildren();portal.hidden=true;byId('login').hidden=false;byId('logout').hidden=true;lastIncoming=new Set();offerCountdowns=[];lastHeartbeatAt=0;scheduleWeek=null;}catch{say('Could not sign out. Please retry.',true);}finally{finish();portal.inert=false;working=false;}
 });
 if(configured){
  client=createClient(config.supabaseUrl,config.publishableKey,{auth:{storage:sessionStorage,persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});
